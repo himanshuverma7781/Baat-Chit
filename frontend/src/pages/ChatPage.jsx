@@ -4,7 +4,7 @@ import useAuthUser from "../hooks/useAuthUser";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { getStreamToken, getGroupById, blockUser, unblockUser, checkIfBlocked } from "../lib/api";
 import { axiosInstance } from "../lib/axios";
-import { useStreamChatClient } from "../contexts/StreamChatContext";
+import { useStreamChatClient, useChatConnectionError } from "../contexts/StreamChatContext";
 
 import {
   Channel,
@@ -33,6 +33,16 @@ const ChatPage = () => {
 
   const { authUser } = useAuthUser();
   const chatClient = useStreamChatClient(); // Use shared client from context
+  const connectionError = useChatConnectionError();
+  const [delayed, setDelayed] = useState(false);
+  const waiting = loading || !chatClient || !channel;
+
+  useEffect(() => {
+    setDelayed(false);
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setDelayed(true), 25000);
+    return () => window.clearTimeout(timer);
+  }, [waiting, targetUserId]);
 
   // Poll for block status to handle bi-directional blocking in real-time
   const { data: blockStatus, refetch: refetchBlockStatus } = useQuery({
@@ -275,7 +285,20 @@ const ChatPage = () => {
     }
   };
 
-  if (loading || !chatClient || !channel) return <ChatLoader />;
+  if (waiting) {
+    const message = connectionError
+      || (!loading && !channel && "Could not open this conversation.")
+      || (delayed && "Chat is taking longer than expected.");
+    if (!message) return <ChatLoader />;
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
+        <p role="alert">{message}</p>
+        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+          Retry chat
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="h-[93vh]">

@@ -4,60 +4,68 @@ import { useQuery } from "@tanstack/react-query";
 import { getStreamToken } from "../lib/api";
 import useAuthUser from "../hooks/useAuthUser";
 
+const ChatErrorContext = createContext(null);
+export const useChatConnectionError = () => useContext(ChatErrorContext);
+
 const StreamChatContext = createContext(null);
 
 const STREAM_API_KEY = import.meta.env.VITE_STREAM_API_KEY || "nk8t8zxtr6qf";
 
 export const StreamChatProvider = ({ children }) => {
-    const [client, setClient] = useState(null);
+    const [connection, setConnection] = useState(null);
     const { authUser } = useAuthUser();
+    const userId = authUser?._id;
+    const name = authUser?.fullName;
+    const image = authUser?.profilePic;
 
-    const { data: tokenData } = useQuery({
-        queryKey: ["streamToken"],
+    const { data, isError, isSuccess } = useQuery({
+        queryKey: ["streamToken", userId],
         queryFn: getStreamToken,
-        enabled: !!authUser,
+        enabled: !!userId,
+        retry: 1,
     });
+    const token = data?.token;
 
     useEffect(() => {
-        if (!tokenData?.token || !authUser) return;
-
+        if (!token || !userId) return;
+        let active = true;
         const initClient = async () => {
             try {
-                const chatClient = StreamChat.getInstance(STREAM_API_KEY);
-
-                // Only connect if not already connected to this user
-                if (chatClient.userID !== authUser._id) {
-                    if (chatClient.userID) {
-                        await chatClient.disconnectUser();
-                    }
-
-                    await chatClient.connectUser(
-                        {
-                            id: authUser._id,
-                            name: authUser.fullName,
-                            image: authUser.profilePic,
-                        },
-                        tokenData.token
-                    );
+                const client = StreamChat.getInstance(STREAM_API_KEY, {
+                    enableWSFallback: true,
+                });
+                if (client.userID && client.userID !== userId) {
+                    await client.disconnectUser();
                 }
-
-                setClient(chatClient);
+                if (!active) return;
+                // Stream sets userID before its initial connection completes.
+                if (client.userID === userId && client.setUserPromise) {
+                    await client.setUserPromise;
+                } else {
+                    await client.connectUser({ id: userId, name, image }, token);
+                }
+                if (active) setConnection({ userId, client });
             } catch (error) {
-                console.error("Error initializing Stream Chat:", error);
+                if (!active) return;
+                console.error("Stream chat connection failed", error?.code || "unavailable");
+                setConnection({ userId, error: "Could not connect to Stream Chat." });
             }
         };
-
         initClient();
+        return () => { active = false; };
+    }, [userId, name, image, token]);
 
-        // Cleanup on unmount
-        return () => {
-            // Don't disconnect here - let it persist across navigation
-        };
-    }, [tokenData, authUser]);
+    const current = connection?.userId === userId ? connection : null;
+    const client = current?.client ?? null;
+    const error = !client && (isError || (isSuccess && !token))
+        ? "Could not get a chat token from Baat-Chit."
+        : current?.error;
 
     return (
         <StreamChatContext.Provider value={client}>
-            {children}
+            <ChatErrorContext.Provider value={error}>
+                {children}
+            </ChatErrorContext.Provider>
         </StreamChatContext.Provider>
     );
 };
