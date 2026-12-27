@@ -1,71 +1,16 @@
-// import OpenAI from "openai";
-// import { generateStreamToken } from "../lib/stream.js";
-
-// const openai = new OpenAI({
-//   apiKey: process.env.OPENAI_API_KEY,
-// });
-
-
-// let sessionMessages = {}; // in-memory session store
-
-// export const chatWithGPT = async (req, res) => {
-//   const { message, sessionId } = req.body;
-
-//   if (!message || !sessionId) {
-//     return res.status(400).json({ message: "Message and sessionId required" });
-//   }
-
-//   if (!sessionMessages[sessionId]) {
-//     sessionMessages[sessionId] = [
-//       {
-//         role: "system",
-//         content: "You are a friendly AI that helps users learn new languages through chat.",
-//       },
-//     ];
-//   }
-
-//   sessionMessages[sessionId].push({ role: "user", content: message });
-
-//   try {
-//     const completion = await openai.createChatCompletion({
-//       model: "gpt-4",
-//       messages: sessionMessages[sessionId],
-//     });
-
-//     const reply = completion.data.choices[0].message;
-//     sessionMessages[sessionId].push(reply);
-
-//     res.status(200).json({ reply: reply.content });
-//   } catch (err) {
-//     console.error("Chat error:", err);
-//     res.status(500).json({ message: "Failed to get AI response" });
-//   }
-// };
-
-
-// export async function getStreamToken(req, res) {
-//   try {
-//     const token = generateStreamToken(req.user.id);
-
-//     res.status(200).json({ token });
-//   } catch (error) {
-//     console.log("Error in getStreamToken controller:", error.message);
-//     res.status(500).json({ message: "Internal Server Error" });
-//   }
-// }
-
 import OpenAI from "openai";
 import { generateStreamToken } from "../lib/stream.js";
 import { tavily } from "@tavily/core";
 
-// Support both OpenAI and Groq (free alternative)
-const apiKey = process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY;
-const baseURL = process.env.GROQ_API_KEY ? "https://api.groq.com/openai/v1" : undefined;
-
-const openai = new OpenAI({
-  apiKey: apiKey,
-  baseURL: baseURL,
-});
+const groqKey = process.env.GROQ_API_KEY?.trim();
+const apiKey = groqKey || process.env.OPENAI_API_KEY?.trim();
+const model = groqKey
+  ? process.env.GROQ_MODEL || "openai/gpt-oss-20b"
+  : process.env.OPENAI_MODEL || "gpt-3.5-turbo";
+const openai = apiKey ? new OpenAI({
+  apiKey,
+  baseURL: groqKey ? "https://api.groq.com/openai/v1" : undefined,
+}) : null;
 
 // Initialize Tavily for web search
 const tavilyClient = process.env.TAVILY_API_KEY ? tavily({ apiKey: process.env.TAVILY_API_KEY }) : null;
@@ -102,14 +47,53 @@ const performWebSearch = async (query) => {
   return null;
 };
 
-let sessionMessages = {}; // in-memory session store
+const sessionMessages = Object.create(null);
+
+async function sendReply(res, history, content, options = {}) {
+  const prompt = { role: "user", content };
+  try {
+    const completion = await openai.chat.completions.create({
+      model,
+      messages: [...history, prompt],
+      ...options,
+    });
+    const reply = completion.choices?.[0]?.message?.content;
+    if (typeof reply !== "string" || !reply.trim()) {
+      return res.status(502).json({ message: "The AI provider returned an empty reply. Please try again." });
+    }
+    history.push(prompt, { role: "assistant", content: reply });
+    return res.json({ reply });
+  } catch (err) {
+    console.error("AI completion failed", { provider: groqKey ? "Groq" : "OpenAI", model, status: err.status, code: err.code, requestId: err.request_id });
+    if (err.status === 401 || err.status === 403) {
+      return res.status(503).json({ message: "AI provider access was denied. Ask the administrator to check the API key and permissions." });
+    }
+    if (err.status === 404 || ["model_not_found", "model_decommissioned"].includes(err.code)) {
+      return res.status(503).json({ message: "The configured AI model is unavailable. Ask the administrator to check the model setting." });
+    }
+    if (err.code === "insufficient_quota") {
+      return res.status(503).json({ message: "The AI provider quota is exhausted. Ask the administrator to check the account." });
+    }
+    if (err.status === 429) {
+      return res.status(429).json({ message: "The AI request limit was reached. Please try again later." });
+    }
+    if (err.status === 413 || err.code === "context_length_exceeded") {
+      return res.status(413).json({ message: "This conversation is too long for the AI model." });
+    }
+    return res.status(502).json({ message: "The AI provider could not complete the request. Please try again later." });
+  }
+}
 
 export const chatWithGPT = async (req, res) => {
-  const { message, sessionId } = req.body;
+  const { message, sessionId } = req.body ?? {};
 
-  if (!message || !sessionId) {
+  if (typeof message !== "string" || !message.trim() || typeof sessionId !== "string" || !sessionId.trim()) {
     return res.status(400).json({ message: "Message and sessionId required" });
   }
+  if (!openai) {
+    return res.status(503).json({ message: "AI chat needs a provider API key. Contact the administrator." });
+  }
+
 
   // Initialize session if not present
   if (!sessionMessages[sessionId]) {
@@ -129,26 +113,7 @@ Be conversational and friendly. Use emojis occasionally to make interactions eng
     ];
   }
 
-  // Add user message
-  sessionMessages[sessionId].push({ role: "user", content: message });
-
-  try {
-    // Use Groq's llama model if Groq key is set, otherwise use OpenAI
-    const model = process.env.GROQ_API_KEY ? "llama-3.3-70b-versatile" : "gpt-3.5-turbo";
-    
-    const completion = await openai.chat.completions.create({
-      model: model,
-      messages: sessionMessages[sessionId],
-    });
-
-    const reply = completion.choices[0].message;
-    sessionMessages[sessionId].push(reply); // Store bot reply
-
-    res.status(200).json({ reply: reply.content });
-  } catch (err) {
-    console.error("Chat error:", err);
-    res.status(500).json({ message: "Failed to get AI response" });
-  }
+  return sendReply(res, sessionMessages[sessionId], message);
 };
 export async function getStreamToken(req, res) {
   try {
@@ -162,11 +127,15 @@ export async function getStreamToken(req, res) {
 
 // New controller for AI assistant in chat
 export const sendAIMessage = async (req, res) => {
-  const { message, channelId } = req.body;
+  const { message, channelId } = req.body ?? {};
 
-  if (!message || !channelId) {
+  if (typeof message !== "string" || !message.trim() || typeof channelId !== "string" || !channelId.trim()) {
     return res.status(400).json({ message: "Message and channelId required" });
   }
+  if (!openai) {
+    return res.status(503).json({ message: "AI chat needs a provider API key. Contact the administrator." });
+  }
+
 
   // Use channelId as sessionId to maintain context per chat channel
   const sessionId = channelId;
@@ -185,35 +154,14 @@ Keep responses brief but informative (2-4 sentences unless more detail is needed
     ];
   }
 
-  try {
-    // Check if we need to search the web for current information
-    let searchContext = "";
-    if (needsWebSearch(message) && tavilyClient) {
-      const searchResults = await performWebSearch(message);
-      if (searchResults) {
-        searchContext = `\n\nWeb Search Results:\n${searchResults}\n\nUse the above information to answer the question accurately.`;
-      }
+  // Check if we need to search the web for current information
+  let searchContext = "";
+  if (needsWebSearch(message) && tavilyClient) {
+    const searchResults = await performWebSearch(message);
+    if (searchResults) {
+      searchContext = `\n\nWeb Search Results:\n${searchResults}\n\nUse the above information to answer the question accurately.`;
     }
-
-    // Add user message with optional search context
-    const userMessage = message + searchContext;
-    sessionMessages[sessionId].push({ role: "user", content: userMessage });
-
-    // Use Groq's llama model if Groq key is set, otherwise use OpenAI
-    const model = process.env.GROQ_API_KEY ? "llama-3.3-70b-versatile" : "gpt-3.5-turbo";
-    
-    const completion = await openai.chat.completions.create({
-      model: model,
-      messages: sessionMessages[sessionId],
-      max_tokens: 500,
-    });
-
-    const reply = completion.choices[0].message;
-    sessionMessages[sessionId].push(reply); // Store bot reply
-
-    res.status(200).json({ reply: reply.content });
-  } catch (err) {
-    console.error("AI Chat error:", err);
-    res.status(500).json({ message: "Failed to get AI response" });
   }
+
+  return sendReply(res, sessionMessages[sessionId], message + searchContext, { max_tokens: 500 });
 };

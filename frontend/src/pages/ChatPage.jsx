@@ -249,7 +249,7 @@ const ChatPage = () => {
 
         } catch (error) {
           console.error("AI message error:", error);
-          toast.error("Failed to get AI response");
+          toast.error(error.response?.data?.message || "Failed to get AI response");
         }
       }
     };
