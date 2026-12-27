@@ -3,7 +3,7 @@
 A real-time language learning platform connecting native and learning language speakers.
 
 ## Features
-- 🔐 Passwordless Authentication (Google Login & Email OTP)
+- 🔐 Google Sign-In
 - 💬 Real-time messaging via Stream Chat
 - 🔔 Live notifications for friend requests
 - 👥 Friend management system
@@ -25,7 +25,6 @@ A real-time language learning platform connecting native and learning language s
 - Node.js + Express
 - MongoDB + Mongoose
 - Stream Chat API
-- Nodemailer (Email OTP)
 - JWT Authentication
 
 ## Getting Started
@@ -35,7 +34,6 @@ A real-time language learning platform connecting native and learning language s
 - MongoDB (local or Atlas)
 - Stream Chat account
 - Firebase project (for Google Auth)
-- Gmail account (for Email OTP)
 
 ### Installation
 
@@ -71,16 +69,13 @@ See `.env.example` files in both `backend/` and `frontend/` directories for requ
 - `MONGO_URI` - MongoDB connection string
 - `JWT_SECRET_KEY` - Secret for JWT tokens
 - `STREAM_API_KEY` & `STREAM_API_SECRET` - Stream Chat credentials
-- `FIREBASE_API_KEY` & `FIREBASE_PROJECT_ID` - Firebase config
-- `EMAIL_USER` & `EMAIL_PASSWORD` - Gmail SMTP credentials
+- `FIREBASE_PROJECT_ID` - Firebase project used for Google sign-in
 
 #### Frontend (.env)
 - `VITE_API_URL` - Backend API URL
 - `VITE_STREAM_API_KEY` - Stream Chat public key
 
 ## Deployment
-
-See [deployment_guide.md](./deployment_guide.md) for detailed deployment instructions.
 
 **Recommended stack (100% FREE)**:
 - Frontend: Vercel
@@ -115,7 +110,6 @@ Baat-Chit/
 
 ### Authentication
 - **Google Login**: One-click sign in with Google
-- **Email OTP**: Passwordless login via email verification
 - **JWT Sessions**: Secure token-based authentication
 
 ### Real-time Messaging
