@@ -2,26 +2,30 @@ import { ShipWheelIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "../lib/firebase";
-import { socialLogin } from "../lib/api";
+import { getAuthUser, socialLogin } from "../lib/api";
 import toast from "react-hot-toast";
 
 const AuthPage = () => {
     const queryClient = useQueryClient();
 
+    // A successful POST does not guarantee the browser kept the session.
+    const confirmSession = async (login) => {
+        const session = await getAuthUser();
+        if (!session?.user?._id || session.user._id !== login?.user?._id) {
+            toast.error("Could not confirm your session. Please try signing in again.");
+            return;
+        }
+        // A focus refetch started before login may still be in flight.
+        await queryClient.cancelQueries({ queryKey: ["authUser"] });
+        queryClient.setQueryData(["authUser"], session);
+        toast.success("Logged in successfully!");
+        // App.jsx routes the verified user to home or onboarding.
+    };
+
     // Social Login Mutation
     const { mutate: socialAuthMutation, isPending: isSocialPending } = useMutation({
         mutationFn: socialLogin,
-        onSuccess: (data) => {
-            console.log("Login successful, data:", data);
-            // Set the auth user data in cache
-            queryClient.setQueryData(["authUser"], data);
-            toast.success("Logged in successfully!");
-
-            // Force navigation using window.location
-            const redirectPath = data.user?.isOnboarded ? "/" : "/onboarding";
-            console.log("Redirecting to:", redirectPath);
-            window.location.href = redirectPath;
-        },
+        onSuccess: confirmSession,
         onError: (error) => {
             console.error("Social login failed:", error);
             toast.error(error.response?.data?.message || "Social login failed");
