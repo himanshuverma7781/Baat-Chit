@@ -1,5 +1,6 @@
 import OpenAI from "openai";
-import { generateStreamToken } from "../lib/stream.js";
+import { generateStreamToken, streamClient } from "../lib/stream.js";
+import User from "../models/User.js";
 import { tavily } from "@tavily/core";
 
 const groqKey = process.env.GROQ_API_KEY?.trim();
@@ -115,6 +116,41 @@ Be conversational and friendly. Use emojis occasionally to make interactions eng
 
   return sendReply(res, sessionMessages[sessionId], message);
 };
+export async function openDirectChat(req, res) {
+  const userId = String(req.user._id);
+  const friendId = req.params.friendId;
+  if (userId === friendId || !req.user.friends.some(id => String(id) === friendId)) {
+    return res.status(403).json({ message: "You can open direct chats with your friends." });
+  }
+
+  try {
+    const friendship = await User.exists({ _id: friendId, friends: userId });
+    if (!friendship) {
+      return res.status(403).json({ message: "This friendship is no longer active." });
+    }
+    const participants = [userId, friendId].sort();
+    const channelId = participants.join("-");
+    const channel = streamClient.channel("messaging", channelId, {
+      created_by_id: userId,
+      members: participants,
+    });
+    // Query creates a missing channel and returns the actual membership for existing chats.
+    const state = await channel.query({
+      watch: false, presence: false, messages: { limit: 0 }, members: { limit: 3 },
+    });
+    const members = state.members.map(member => member.user_id ?? member.user?.id);
+    if (members.some(id => !participants.includes(id))) {
+      return res.status(409).json({ message: "This direct chat has unexpected members. Contact the administrator." });
+    }
+    const missing = participants.filter(id => !members.includes(id));
+    if (missing.length) await channel.addMembers(missing);
+    return res.json({ channelId });
+  } catch (error) {
+    console.error("Could not prepare direct chat", error.code ?? error.name);
+    return res.status(503).json({ message: "Could not prepare this direct chat. Please retry." });
+  }
+}
+
 export async function getStreamToken(req, res) {
   try {
     const token = await generateStreamToken(req.user.id); // must be a string!
