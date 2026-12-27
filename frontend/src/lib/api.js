@@ -19,14 +19,6 @@ export const socialLogin = (data) => {
   return axiosInstance.post("/auth/social-login", data).then(res => res.data);
 };
 
-export const sendEmailOtp = (data) => {
-  return axiosInstance.post("/auth/send-email-otp", data).then(res => res.data);
-};
-
-export const verifyEmailOtp = (data) => {
-  return axiosInstance.post("/auth/verify-email-otp", data).then(res => res.data);
-};
-
 export const getAuthUser = async () => {
   try {
     const res = await axiosInstance.get("/auth/me");

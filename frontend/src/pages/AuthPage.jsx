@@ -1,18 +1,11 @@
-import { useState } from "react";
-import { ShipWheelIcon, Mail } from "lucide-react";
+import { ShipWheelIcon } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "../lib/firebase";
-import { getAuthUser, socialLogin, sendEmailOtp, verifyEmailOtp } from "../lib/api";
+import { getAuthUser, socialLogin } from "../lib/api";
 import toast from "react-hot-toast";
 
 const AuthPage = () => {
-    const [emailOtpData, setEmailOtpData] = useState({
-        email: "",
-        otp: "",
-    });
-    const [showOtpInput, setShowOtpInput] = useState(false);
-
     const queryClient = useQueryClient();
 
     // A successful POST does not guarantee the browser kept the session.
@@ -39,29 +32,6 @@ const AuthPage = () => {
         }
     });
 
-    // Send Email OTP Mutation
-    const { mutate: sendOtpMutation, isPending: isSendingOtp } = useMutation({
-        mutationFn: sendEmailOtp,
-        onSuccess: () => {
-            setShowOtpInput(true);
-            toast.success("OTP sent to your email!");
-        },
-        onError: (error) => {
-            console.error("Send OTP failed:", error);
-            toast.error(error.response?.data?.message || "Failed to send OTP");
-        }
-    });
-
-    // Verify Email OTP Mutation
-    const { mutate: verifyOtpMutation, isPending: isVerifyingOtp } = useMutation({
-        mutationFn: verifyEmailOtp,
-        onSuccess: confirmSession,
-        onError: (error) => {
-            console.error("Verify OTP failed:", error);
-            toast.error(error.response?.data?.message || "Invalid OTP");
-        }
-    });
-
     const handleGoogleLogin = async () => {
         try {
             const result = await signInWithPopup(auth, googleProvider);
@@ -72,24 +42,6 @@ const AuthPage = () => {
             toast.error("Google Sign-In failed or was cancelled.");
         }
     };
-
-    const handleSendOtp = () => {
-        if (!emailOtpData.email) {
-            toast.error("Please enter your email");
-            return;
-        }
-        sendOtpMutation({ email: emailOtpData.email });
-    };
-
-    const handleVerifyOtp = () => {
-        if (!emailOtpData.otp || emailOtpData.otp.length !== 6) {
-            toast.error("Please enter a valid 6-digit OTP");
-            return;
-        }
-        verifyOtpMutation(emailOtpData);
-    };
-
-    const isAnyPending = isSocialPending || isSendingOtp || isVerifyingOtp;
 
     return (
         <div
@@ -122,7 +74,7 @@ const AuthPage = () => {
                                     type="button"
                                     className="btn btn-primary btn-lg w-full"
                                     onClick={handleGoogleLogin}
-                                    disabled={isAnyPending}
+                                    disabled={isSocialPending}
                                 >
                                     {isSocialPending ? (
                                         <span className="loading loading-spinner loading-md"></span>
@@ -138,95 +90,6 @@ const AuthPage = () => {
                                         </>
                                     )}
                                 </button>
-
-                                <div className="divider">OR</div>
-
-                                {/* Email OTP Section */}
-                                {!showOtpInput ? (
-                                    <div className="form-control w-full space-y-3">
-                                        <label className="label">
-                                            <span className="label-text font-medium">Sign in with Email</span>
-                                        </label>
-                                        <div className="flex gap-2">
-                                            <input
-                                                type="email"
-                                                placeholder="your@email.com"
-                                                className="input input-bordered flex-1"
-                                                value={emailOtpData.email}
-                                                onChange={(e) => setEmailOtpData({ ...emailOtpData, email: e.target.value })}
-                                                disabled={isAnyPending}
-                                            />
-                                            <button
-                                                type="button"
-                                                className="btn btn-outline"
-                                                onClick={handleSendOtp}
-                                                disabled={isAnyPending}
-                                            >
-                                                {isSendingOtp ? (
-                                                    <span className="loading loading-spinner loading-sm"></span>
-                                                ) : (
-                                                    <>
-                                                        <Mail className="w-5 h-5" />
-                                                        Send Code
-                                                    </>
-                                                )}
-                                            </button>
-                                        </div>
-                                        <p className="text-xs opacity-60">We'll send you a 6-digit verification code</p>
-                                    </div>
-                                ) : (
-                                    <div className="form-control w-full space-y-3">
-                                        <label className="label">
-                                            <span className="label-text font-medium">Enter verification code</span>
-                                            <span className="label-text-alt text-xs opacity-60">{emailOtpData.email}</span>
-                                        </label>
-                                        <div className="flex gap-2">
-                                            <input
-                                                type="text"
-                                                placeholder="000000"
-                                                maxLength="6"
-                                                className="input input-bordered flex-1 text-center text-2xl tracking-widest font-mono"
-                                                value={emailOtpData.otp}
-                                                onChange={(e) => setEmailOtpData({ ...emailOtpData, otp: e.target.value.replace(/\D/g, "") })}
-                                                disabled={isAnyPending}
-                                                autoFocus
-                                            />
-                                            <button
-                                                type="button"
-                                                className="btn btn-primary"
-                                                onClick={handleVerifyOtp}
-                                                disabled={isAnyPending}
-                                            >
-                                                {isVerifyingOtp ? (
-                                                    <span className="loading loading-spinner loading-sm"></span>
-                                                ) : (
-                                                    "Verify"
-                                                )}
-                                            </button>
-                                        </div>
-                                        <div className="flex justify-between items-center text-xs">
-                                            <button
-                                                type="button"
-                                                className="link link-primary"
-                                                onClick={() => {
-                                                    setShowOtpInput(false);
-                                                    setEmailOtpData({ email: "", otp: "" });
-                                                }}
-                                                disabled={isAnyPending}
-                                            >
-                                                ← Use different email
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="link link-secondary"
-                                                onClick={handleSendOtp}
-                                                disabled={isAnyPending}
-                                            >
-                                                Resend code
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
 
                                 <div className="mt-6 text-center text-xs opacity-60">
                                     <p>
